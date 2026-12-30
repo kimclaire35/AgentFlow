@@ -1,0 +1,12 @@
+# Secrets: never commit these
+.env
+
+# Virtual environment
+.venv/
+
+# Generated database (rebuild with: python -m src.database)
+data/
+
+# Python and test caches
+__pycache__/
+.pytest_cache/
