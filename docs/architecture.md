@@ -1,42 +1,75 @@
-# Architecture
+# Design decisions
 
-## Current design
+The [README](../README.md) describes the three architectures and the results.
+This page explains why the code is built the way it is.
+
+## How the code fits together
 
 ```
-HTTP request
-   |
-api.py            checks the input, maps errors to status codes
-   |
-orchestrator.py   calls each stage in order
-   |-- 1. generate   agents.py   question -> GeneratedQuery(sql, explanation)
-   |-- 2. validate   tools.py    raises an error unless the SQL is read-only
-   |-- 3. execute    tools.py    SQL -> rows
+benchmarks/run_benchmark.py    chooses workloads, saves results
+        |
+src/scheduler.py               decides WHEN each stage runs (V1, V2, V3)
+        |
+src/workflow.py                defines WHAT each stage does, and times it
+        |
+   +----+-------------+
+src/llm.py       src/cache.py -> src/tools.py -> src/database.py
 ```
 
-Each stage is an ordinary function. Later passes can change *when* stages run
-without changing *what* they do, which keeps the benchmark comparison fair.
+`scheduler.py` knows nothing about SQL or prompts, and `workflow.py` knows
+nothing about queues. That is what makes the comparison fair: all versions run
+exactly the same stage code.
 
-## Decisions
+## Orchestration
 
-### Plain functions instead of an agent framework
+### Plain asyncio instead of an agent framework
 
-LangGraph or Celery would provide scheduling, but scheduling is the subject of this project. Writing it by hand keeps it visible and measurable.
+LangGraph or Celery would provide scheduling, but scheduling is the subject of
+this project. Writing it by hand keeps it visible and measurable.
 
-### SQLite instead of PostgreSQL
+### V1 uses async code too
 
-SQLite is one file with no server to install. The cost is that it runs inside our process and queries on this data take very little time, so it does not behave like a busy production database.
+V1 could have been ordinary synchronous code. But then V1 and V2 would call the
+LLM through different code, and we could not be sure that scheduling caused a
+difference. V1 simply waits for each request before starting the next.
 
-### A fake LLM beside the real one
+### Threads for SQLite
 
-Real calls cost money, vary in speed, and can return different SQL each time. The fake makes tests free and repeatable. Both are functions with the same input and output, so the orchestrator accepts either.
+Python's `sqlite3` module is blocking: while it runs, the event loop cannot do
+anything else. `asyncio.to_thread` moves each call to another thread. LLM calls do
+not need this, because the Claude client has an async version.
 
-### Structured output
+### Worker count is the concurrency limit
 
-The LLM must return an object with `sql` and `explanation` fields. The alternative is searching for SQL inside free-form text, which breaks when the wording changes.
+Each V3 worker handles one request at a time, so three workers means at most
+three at once. A separate limit per stage would be a second setting for the same
+thing.
 
-### Two independent safety checks
+### Errors are stored, not raised
 
-LLM output is untrusted input.
+A failed stage records its error on the request, and later stages are skipped.
+Other requests continue. In V3 this also keeps workers alive; if a worker died,
+its queue might never empty and the program would hang.
+
+### Timeouts
+
+Each stage has a time limit. Cancelling an async task cannot stop a thread that
+is already running, so SQL also has its own five-second limit, which SQLite
+enforces.
+
+## Caching
+
+- **What is cached:** the schema and the rows returned by successful queries. LLM
+  replies are not cached, because that would remove the work we are measuring.
+- **Simultaneous misses:** a lock per key makes the second request wait for the
+  first result instead of repeating the work.
+- **Isolation:** callers get a copy, so one request cannot change another's data.
+- **No expiry:** the database never changes during a run, and each run starts with
+  an empty cache. With changing data, expiry would be essential.
+
+## Safety
+
+LLM output is untrusted input, so there are two independent checks.
 
 1. **Validation.** SQLite compiles the query without running it and reports each
    action it would take. Only actions on a short allowlist pass. Searching for
@@ -44,64 +77,19 @@ LLM output is untrusted input.
    "Drop Cloth".
 2. **Read-only connection.** SQLite refuses writes even if validation has a bug.
 
-**Known limit:** there is no query timeout yet. A valid but very slow `SELECT`,
-such as one joining the table to itself many times, could tie up the server.
+## Measurement
 
-### Synchronous code first
+- **Waiting and running are timed separately.** Each request remembers when it
+  became ready for its next stage. The gap until that stage starts is waiting
+  time. This works the same way in all three versions.
+- **Hidden retries are off.** The Anthropic SDK normally retries failed calls
+  twice, which would add unexplained delays.
+- **Answers are checked by value.** The LLM returns the requested names or numbers
+  in a separate `values` field. Comparing SQL text would not work, because many
+  different queries are correct.
 
-`asyncio` only helps when there is something else to do while waiting. The
-sequential version comes first because it is the baseline for every comparison.
+## Deferred
 
-"Sequential" describes the stages within one workflow. FastAPI runs ordinary
-`def` endpoints in a thread pool, so several HTTP requests can still overlap. The
-benchmark baseline must therefore call `run_workflow` in a loop, not through the
-API.
-
-## Roadmap
-
-| Pass | Goal | New files |
-|---|---|---|
-| 1 (done) | Sequential workflow, validation, tests | `api.py`, `orchestrator.py`, `agents.py`, `tools.py`, `database.py` |
-| 2 | Time each stage; benchmark the sequential baseline | `src/metrics.py`, `benchmarks/` |
-| 3 | Run workflows concurrently with `asyncio`; add timeouts and retries | changes to existing files |
-| 4 | Limit concurrency per stage; add a cache | `src/scheduler.py`, `src/cache.py` |
-| 5 | Run the full experiment and write it up | `docs/findings.md`, perhaps `dashboard/` |
-
-## Experiment plan
-
-### What is compared
-
-Scheduling and caching are separate ideas. If they were only tested together, we
-could not tell which one caused an improvement, so each is tested alone:
-
-| Configuration | Concurrent | Per-stage limits | Cache |
-|---|---|---|---|
-| A. Sequential | no | no | no |
-| B. Concurrent | yes | no | no |
-| C. Scheduled | yes | yes | no |
-| D. Concurrent + cache | yes | no | yes |
-| E. Scheduled + cache | yes | yes | yes |
-
-Run each one at several load levels, such as 1, 5, 20 and 50 workflows at once.
-Repeat every run and report the spread, not just the best result.
-
-### What is measured
-
-- **Speed:** workflows per second, and median and 95th percentile latency
-- **Reliability:** share of workflows that succeed, and number of retries
-- **Resource use:** time spent waiting and running in each stage, and tokens used
-- **Caching:** hit rate, always reported beside the speed results
-
-### Things that could mislead us
-
-- **One slow stage.** The LLM call will probably take nearly all the time. With a
-  single bottleneck, per-stage scheduling may look much like one overall limit.
-  A second LLM stage, such as summarizing the rows, would give the scheduler a
-  real choice to make.
-- **Unrealistic repetition.** The cache hit rate depends on how often questions
-  repeat in the test data. Choose that rate on purpose and test several.
-- **A noisy real API.** Run the main experiment on a simulated LLM with a set
-  delay, failure rate and rate limit. Then confirm the main result with a small
-  number of real calls.
-- **Hidden retries.** The Anthropic SDK retries failed requests twice by default.
-  Turn that off, or count those retries, before measuring reliability.
+These do not help compare the three architectures yet: automatic retries, SQL
+repair after an error, an LLM judge, a dashboard, a shared pool of LLM workers
+for V3, and serving V2 or V3 through the web API.

@@ -1,0 +1,145 @@
+[
+  {
+    "id": "easy-1",
+    "question": "Which products are at or below their reorder level? List the product names.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT name, quantity, reorder_level FROM inventory WHERE quantity <= reorder_level ORDER BY name"
+    ]
+  },
+  {
+    "id": "medium-1",
+    "question": "Which suppliers have the highest rate of delayed deliveries? List every supplier name from the highest rate to the lowest.",
+    "graded": true,
+    "ordered": true,
+    "reference_sql": [
+      "SELECT s.name, ROUND(AVG(p.delivered_on > p.promised_on), 3) AS delayed_rate FROM suppliers s JOIN purchase_orders p ON p.supplier_id = s.id GROUP BY s.id ORDER BY delayed_rate DESC"
+    ]
+  },
+  {
+    "id": "hard-1",
+    "question": "Using average monthly sales from April to June 2026, which products have less than one month of stock left? List the product names, starting with the one that will run out first.",
+    "graded": true,
+    "ordered": true,
+    "reference_sql": [
+      "SELECT i.name, SUM(s.units_sold) / 3.0 AS average_monthly_sales FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month BETWEEN '2026-04' AND '2026-06' GROUP BY i.id",
+      "SELECT i.name, ROUND(i.quantity / (SUM(s.units_sold) / 3.0), 2) AS months_of_stock FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month BETWEEN '2026-04' AND '2026-06' GROUP BY i.id HAVING months_of_stock < 1 ORDER BY months_of_stock"
+    ]
+  },
+  {
+    "id": "easy-2",
+    "question": "What is the total value of all stock, using quantity times unit price? Give one number in dollars, rounded to 2 decimals.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT ROUND(SUM(quantity * unit_price), 2) AS total_value FROM inventory"
+    ]
+  },
+  {
+    "id": "medium-2",
+    "question": "Which products have experienced declining demand, meaning they sold fewer total units in January to June 2026 than in July to December 2025? List the product names.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT i.name, SUM(CASE WHEN s.month BETWEEN '2025-07' AND '2025-12' THEN s.units_sold ELSE 0 END) AS units_2025_h2, SUM(CASE WHEN s.month BETWEEN '2026-01' AND '2026-06' THEN s.units_sold ELSE 0 END) AS units_2026_h1 FROM inventory i JOIN sales s ON s.inventory_id = i.id GROUP BY i.id HAVING units_2026_h1 < units_2025_h2 ORDER BY i.name"
+    ]
+  },
+  {
+    "id": "hard-2",
+    "question": "Which products sold more total units in January to June 2026 than in July to December 2025, and also have less than two months of stock left at their average monthly sales from April to June 2026? List the product names.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT i.name, SUM(CASE WHEN s.month BETWEEN '2025-07' AND '2025-12' THEN s.units_sold ELSE 0 END) AS units_2025_h2, SUM(CASE WHEN s.month BETWEEN '2026-01' AND '2026-06' THEN s.units_sold ELSE 0 END) AS units_2026_h1 FROM inventory i JOIN sales s ON s.inventory_id = i.id GROUP BY i.id",
+      "SELECT i.name, ROUND(i.quantity / (SUM(s.units_sold) / 3.0), 2) AS months_of_stock FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month BETWEEN '2026-04' AND '2026-06' GROUP BY i.id",
+      "SELECT growing.name FROM (SELECT i.name, SUM(CASE WHEN s.month BETWEEN '2025-07' AND '2025-12' THEN s.units_sold ELSE 0 END) AS units_2025_h2, SUM(CASE WHEN s.month BETWEEN '2026-01' AND '2026-06' THEN s.units_sold ELSE 0 END) AS units_2026_h1 FROM inventory i JOIN sales s ON s.inventory_id = i.id GROUP BY i.id) AS growing JOIN (SELECT i.name, ROUND(i.quantity / (SUM(s.units_sold) / 3.0), 2) AS months_of_stock FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month BETWEEN '2026-04' AND '2026-06' GROUP BY i.id) AS cover ON cover.name = growing.name WHERE units_2026_h1 > units_2025_h2 AND months_of_stock < 2 ORDER BY growing.name"
+    ]
+  },
+  {
+    "id": "easy-3",
+    "question": "How many units in total are stored in the West warehouse? Give one number.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT SUM(quantity) AS units FROM inventory WHERE warehouse = 'West'"
+    ]
+  },
+  {
+    "id": "medium-3",
+    "question": "Which three products brought in the most sales revenue from July 2025 to June 2026, using units sold times current unit price? List the product names from highest to lowest.",
+    "graded": true,
+    "ordered": true,
+    "reference_sql": [
+      "SELECT i.name, ROUND(SUM(s.units_sold) * i.unit_price, 2) AS revenue FROM inventory i JOIN sales s ON s.inventory_id = i.id GROUP BY i.id ORDER BY revenue DESC LIMIT 3"
+    ]
+  },
+  {
+    "id": "hard-3",
+    "question": "Which products should be restocked first, considering historical demand, current inventory, and supplier lead times? Recommend a priority order.",
+    "graded": false,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT i.name, i.quantity, i.reorder_level, p.name AS supplier, p.lead_time_days FROM inventory i JOIN suppliers p ON p.id = i.supplier_id",
+      "SELECT i.name, SUM(CASE WHEN s.month BETWEEN '2025-07' AND '2025-12' THEN s.units_sold ELSE 0 END) AS units_2025_h2, SUM(CASE WHEN s.month BETWEEN '2026-01' AND '2026-06' THEN s.units_sold ELSE 0 END) AS units_2026_h1 FROM inventory i JOIN sales s ON s.inventory_id = i.id GROUP BY i.id",
+      "SELECT i.name, ROUND(i.quantity / (SUM(s.units_sold) / 3.0), 2) AS months_of_stock FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month BETWEEN '2026-04' AND '2026-06' GROUP BY i.id ORDER BY months_of_stock"
+    ]
+  },
+  {
+    "id": "easy-4",
+    "question": "Which product has the highest unit price? Give the product name.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT name, unit_price FROM inventory ORDER BY unit_price DESC LIMIT 1"
+    ]
+  },
+  {
+    "id": "medium-4",
+    "question": "Which product category sold the most units in June 2026? Give the category name.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT i.category, SUM(s.units_sold) AS units FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month = '2026-06' GROUP BY i.category ORDER BY units DESC LIMIT 1"
+    ]
+  },
+  {
+    "id": "hard-4",
+    "question": "Which suppliers should the company prioritize based on cost and reliability? Recommend a ranking.",
+    "graded": false,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT s.name, ROUND(AVG(p.delivered_on > p.promised_on), 3) AS delayed_rate FROM suppliers s JOIN purchase_orders p ON p.supplier_id = s.id GROUP BY s.id ORDER BY delayed_rate DESC",
+      "SELECT s.name, ROUND(AVG(p.unit_cost / i.unit_price), 3) AS cost_share_of_price FROM suppliers s JOIN purchase_orders p ON p.supplier_id = s.id JOIN inventory i ON i.id = p.inventory_id GROUP BY s.id ORDER BY cost_share_of_price"
+    ]
+  },
+  {
+    "id": "easy-5",
+    "question": "How many purchase orders have been placed with Birch Trading? Give one number.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT COUNT(*) AS orders FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id WHERE s.name = 'Birch Trading'"
+    ]
+  },
+  {
+    "id": "medium-5",
+    "question": "Which supplier has the shortest average time from order to actual delivery? Give the supplier name.",
+    "graded": true,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT s.name, ROUND(AVG(julianday(p.delivered_on) - julianday(p.ordered_on)), 2) AS average_days FROM suppliers s JOIN purchase_orders p ON p.supplier_id = s.id GROUP BY s.id ORDER BY average_days LIMIT 1"
+    ]
+  },
+  {
+    "id": "hard-5",
+    "question": "Which products should the company consider discounting or discontinuing, given demand trends and the money tied up in stock? Recommend an action for each.",
+    "graded": false,
+    "ordered": false,
+    "reference_sql": [
+      "SELECT i.name, SUM(CASE WHEN s.month BETWEEN '2025-07' AND '2025-12' THEN s.units_sold ELSE 0 END) AS units_2025_h2, SUM(CASE WHEN s.month BETWEEN '2026-01' AND '2026-06' THEN s.units_sold ELSE 0 END) AS units_2026_h1 FROM inventory i JOIN sales s ON s.inventory_id = i.id GROUP BY i.id",
+      "SELECT name, quantity, ROUND(quantity * unit_price, 2) AS stock_value FROM inventory ORDER BY stock_value DESC",
+      "SELECT i.name, ROUND(i.quantity / (SUM(s.units_sold) / 3.0), 2) AS months_of_stock FROM inventory i JOIN sales s ON s.inventory_id = i.id WHERE s.month BETWEEN '2026-04' AND '2026-06' GROUP BY i.id ORDER BY months_of_stock DESC"
+    ]
+  }
+]

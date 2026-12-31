@@ -10,3 +10,6 @@ data/
 # Python and test caches
 __pycache__/
 .pytest_cache/
+
+# Per-request detail of mock runs is large and easy to regenerate
+benchmarks/results/mock-*/requests.json

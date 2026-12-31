@@ -13,10 +13,10 @@ MODEL = "claude-opus-5-6"
 
 SYSTEM_PROMPT = f"""You translate questions about an inventory into SQLite queries.
 
-The database has one table:
+The database has these tables:
 {SCHEMA}
 Write a single SELECT statement that answers the question.
-If this table cannot answer the question, or the question asks to change data,
+If these tables cannot answer the question, or the question asks to change data,
 return an empty string for sql and say why in the explanation."""
 
 

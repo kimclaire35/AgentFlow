@@ -1,0 +1,14 @@
+{
+  "llm": "mock",
+  "sizes": [
+    20
+  ],
+  "repeats": 3,
+  "concurrency": 5,
+  "plan_workers": 2,
+  "query_workers": 2,
+  "queue_size": 10,
+  "timeout": 60,
+  "sql_delay": 0.1,
+  "model": "mock"
+}
